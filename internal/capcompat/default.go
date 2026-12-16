@@ -31,6 +31,7 @@ func (defaultProber) Name() string { return "default" }
 var ownerUpstreams = map[string]hint.Upstream{
 	"vllm":      hint.VLLM,
 	"1cat-vllm": hint.VLLM,
+	"sglang":    hint.SGLang,
 	"yamz":      hint.Kyojin,
 	"radiance":  hint.Radiance,
 	"gufo":      hint.Gufo,

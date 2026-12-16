@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/auth"
 	"github.com/mostlygeek/llama-swap/internal/auth/grant"
@@ -619,6 +620,52 @@ func TestMetricsMonitor_RecordHipfire(t *testing.T) {
 			assert.Equal(t, 40.0, tokens.TokensPerSecond)
 		}
 	}
+}
+
+func TestResponseBodyCopier_RecordsWriteMarks(t *testing.T) {
+	w := httptest.NewRecorder()
+	copier := newBodyCopier(w)
+	copier.Header().Set("Content-Type", "text/event-stream")
+	copier.WriteHeader(http.StatusOK)
+	first := []byte("data: {}\n\n")
+	second := []byte("data: [DONE]\n\n")
+	_, _ = copier.Write(first)
+	_, _ = copier.Write(second)
+
+	require.Len(t, copier.marks, 2)
+	assert.Equal(t, 0, copier.marks[0].Offset)
+	assert.Equal(t, len(first), copier.marks[1].Offset)
+	assert.False(t, copier.marks[0].At.IsZero())
+	assert.False(t, copier.marks[1].At.Before(copier.marks[0].At))
+}
+
+func TestMetricsMonitor_RecordSGLangObservedTiming(t *testing.T) {
+	mm := newTestMetricsMonitor(t, nil, 10, 0)
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	ctx, h := hint.New(r.Context())
+	h.Upstream = hint.SGLang
+	r = r.WithContext(ctx)
+
+	copier := newBodyCopier(httptest.NewRecorder())
+	copier.Header().Set("Content-Type", "text/event-stream")
+	copier.WriteHeader(http.StatusOK)
+	_, _ = copier.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "\n\n"))
+	time.Sleep(15 * time.Millisecond)
+	_, _ = copier.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}]}` + "\n\n"))
+	time.Sleep(15 * time.Millisecond)
+	_, _ = copier.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"))
+	_, _ = copier.Write([]byte(`data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":101,"prompt_tokens_details":{"cached_tokens":400}}}` + "\n\n"))
+	_, _ = copier.Write([]byte("data: [DONE]\n\n"))
+
+	mm.record("m", hint.TaskChat, r, copier, 0, nil, nil)
+	entries := metricsEntries(t, mm)
+	require.Len(t, entries, 1)
+	tokens := entries[0].Tokens
+	assert.Equal(t, 1000, tokens.InputTokens)
+	assert.Equal(t, 101, tokens.OutputTokens)
+	assert.Equal(t, 400, tokens.CachedTokens)
+	assert.Greater(t, tokens.PromptPerSecond, 0.0, "observed TTFT fills prefill rate")
+	assert.Greater(t, tokens.TokensPerSecond, 0.0, "observed first/last token span fills decode rate")
 }
 
 func TestMetricsMonitor_RecordWithoutHint(t *testing.T) {

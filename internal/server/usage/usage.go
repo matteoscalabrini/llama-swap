@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"mime"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,14 @@ import (
 	"github.com/mostlygeek/llama-swap/internal/store"
 	"github.com/tidwall/gjson"
 )
+
+// WriteMark records when a chunk of response bytes reached the proxy. Offset
+// is the byte position in the response body before that write; parsers use it
+// to attach arrival times to SSE events.
+type WriteMark struct {
+	Offset int
+	At     time.Time
+}
 
 // Usage is the normalized usage record every extractor produces. Token
 // fields the upstream did not report are -1 (see store.TokenMetrics).
@@ -42,6 +51,12 @@ type usageParser interface {
 	usage() Usage
 }
 
+// timedUsageParser is implemented by extractors that can use the arrival time
+// of each SSE event (write marks captured by the proxy).
+type timedUsageParser interface {
+	eventAt(ev gjson.Result, at time.Time)
+}
+
 // extractorFor returns the extractor for u. Unknown upstreams, generic
 // OpenAI-compatible servers (any local server capcompat could not name,
 // which may still add timings or rates), and upstreams that pass through
@@ -57,6 +72,8 @@ func extractorFor(u hint.Upstream) usageExtractor {
 		return crucibleExtractor{}
 	case hint.VLLM:
 		return vllmExtractor{}
+	case hint.SGLang:
+		return sglangExtractor{}
 	case hint.TabbyAPI:
 		return tabbyAPIExtractor{}
 	case hint.OMLX:
@@ -84,8 +101,12 @@ func extractorFor(u hint.Upstream) usageExtractor {
 // the extractor for u. A server-sent event stream is fed one data: line at a
 // time; anything else is parsed as one JSON document.
 func Extract(u hint.Upstream, path, contentType string, body []byte, start time.Time) (Usage, error) {
-	// Missing Content-Type retains compatibility with servers that omit it.
-	// Explicit binary/text responses carry no JSON token usage.
+	return ExtractWithMarks(u, path, contentType, body, start, nil)
+}
+
+// ExtractWithMarks is Extract with proxy write marks, so SSE extractors can
+// use event arrival times when the upstream does not report rates itself.
+func ExtractWithMarks(u hint.Upstream, path, contentType string, body []byte, start time.Time, marks []WriteMark) (Usage, error) {
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	if contentType != "" && mediaType != "application/json" &&
 		!strings.HasSuffix(mediaType, "+json") && mediaType != "text/event-stream" {
@@ -94,9 +115,15 @@ func Extract(u hint.Upstream, path, contentType string, body []byte, start time.
 	p := extractorFor(u).newParser(path, start)
 
 	if mediaType == "text/event-stream" {
-		forEachSSEData(body, func(data []byte) {
-			if gjson.ValidBytes(data) {
-				p.event(gjson.ParseBytes(data))
+		forEachSSEData(body, marks, func(data []byte, at time.Time) {
+			if !gjson.ValidBytes(data) {
+				return
+			}
+			ev := gjson.ParseBytes(data)
+			if tp, ok := p.(timedUsageParser); ok && !at.IsZero() {
+				tp.eventAt(ev, at)
+			} else {
+				p.event(ev)
 			}
 		})
 		usage := p.usage()
@@ -121,10 +148,13 @@ func Extract(u hint.Upstream, path, contentType string, body []byte, start time.
 }
 
 // forEachSSEData calls fn with the payload of every non-empty data: line in
-// an event stream, skipping the [DONE] terminator.
-func forEachSSEData(body []byte, fn func(data []byte)) {
+// an event stream, skipping the [DONE] terminator. When marks are present, at
+// is the arrival time of the write covering the line's start offset (zero
+// when no mark covers it).
+func forEachSSEData(body []byte, marks []WriteMark, fn func(data []byte, at time.Time)) {
 	prefix := []byte("data:")
 	for offset := 0; offset < len(body); {
+		lineStart := offset
 		nl := bytes.IndexByte(body[offset:], '\n')
 		var line []byte
 		if nl == -1 {
@@ -143,8 +173,20 @@ func forEachSSEData(body []byte, fn func(data []byte)) {
 		if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
 			continue
 		}
-		fn(data)
+		fn(data, arrivalTime(marks, lineStart))
 	}
+}
+
+func arrivalTime(marks []WriteMark, offset int) time.Time {
+	if len(marks) == 0 {
+		return time.Time{}
+	}
+	// Marks are appended per Write, so offsets are non-decreasing.
+	i := sort.Search(len(marks), func(i int) bool { return marks[i].Offset > offset }) - 1
+	if i < 0 {
+		return time.Time{}
+	}
+	return marks[i].At
 }
 
 // apiUsage holds the token counts read from an API usage block. Each wire

@@ -62,6 +62,8 @@ import (
 // radiance/v1_models.json is a verbatim /v1/models capture from a running
 // radiance server (qwen3.8-27b).
 //
+// sglang/v1_models.json is a verbatim capture from CT 111 Lsglang 1.8.5.
+//
 // v1_models_capture_clef.json and props_capture_clef.json are one capture from
 // a single llama-server (b11429) serving the Clef-Flash decision model. The
 // listing is verbatim; the /props file keeps only modalities,
@@ -536,6 +538,24 @@ func TestCapcompat_DetectReasoningMetadata(t *testing.T) {
 		assert.True(t, info.Capabilities.Reasoning)
 		assert.Equal(t, []string{"minimal", "low", "medium", "high", "xhigh", "max"}, info.Capabilities.ReasoningEfforts)
 	})
+}
+
+func TestCapcompat_DetectSGLang(t *testing.T) {
+	// Verbatim /v1/models response from CT 111 Lsglang 1.8.5.
+	up := newUpstream(t, map[string][]byte{
+		"/v1/models": fixture(t, "sglang", "v1_models.json"),
+	})
+
+	info, err := Detect(context.Background(), up.client(t), "DeepSeek-V4.1-Flash")
+	require.NoError(t, err)
+
+	assert.Equal(t, hint.SGLang, info.Upstream)
+	assert.Equal(t, 524288, info.Capabilities.Context)
+	assert.Equal(t, []string{"text"}, info.Capabilities.In)
+	assert.Equal(t, []string{"text"}, info.Capabilities.Out)
+	assert.False(t, info.Capabilities.Tools, "sglang exposes nothing about tool support in /v1/models")
+	assert.Equal(t, 0, up.hits["/props"], "sglang has no /props to read")
+	require.NoError(t, info.Capabilities.Validate())
 }
 
 func TestCapcompat_DetectVLLM(t *testing.T) {

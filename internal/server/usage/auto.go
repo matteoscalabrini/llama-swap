@@ -28,6 +28,8 @@ type autoParser struct {
 	metrics     gjson.Result
 	tensorfold  gjson.Result
 	speculative gjson.Result
+	sglext      gjson.Result
+	metaInfo    gjson.Result
 }
 
 func (p *autoParser) event(ev gjson.Result) {
@@ -48,6 +50,12 @@ func (p *autoParser) event(ev gjson.Result) {
 	if sp := ev.Get("speculative"); sp.IsObject() {
 		p.speculative = sp
 	}
+	if sx := ev.Get("sglext"); sx.IsObject() {
+		p.sglext = sx
+	}
+	if mi := captureMetaInfo(ev); mi.IsObject() {
+		p.metaInfo = mi
+	}
 }
 
 func (p *autoParser) usage() Usage {
@@ -62,6 +70,8 @@ func (p *autoParser) usage() Usage {
 	applyRadianceTotal(&u, p.timings)
 	applyHipfireTimings(&u, p.timings)
 	applyFastFlowLMRates(&u, p.block)
+	applySGLangExtras(&u, p.sglext)
+	applySGLangMetaInfo(&u, p.metaInfo)
 	applyVLLMMetrics(&u, p.metrics)
 	return u
 }

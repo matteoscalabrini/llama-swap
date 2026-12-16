@@ -340,6 +340,7 @@ func (mp *metricsMonitor) record(modelID string, task hint.Task, r *http.Request
 		return
 	}
 
+	var marks []usage.WriteMark
 	if encoding := recorder.Header().Get("Content-Encoding"); encoding != "" {
 		decoded, err := decompressBody(body, encoding)
 		if err != nil {
@@ -349,9 +350,11 @@ func (mp *metricsMonitor) record(modelID string, task hint.Task, r *http.Request
 			return
 		}
 		body = decoded
+	} else {
+		marks = recorder.marks
 	}
 
-	if u, err := usage.Extract(upstream, r.URL.Path, recorder.Header().Get("Content-Type"), body, recorder.StartTime()); err != nil {
+	if u, err := usage.ExtractWithMarks(upstream, r.URL.Path, recorder.Header().Get("Content-Type"), body, recorder.StartTime(), marks); err != nil {
 		mp.logger.Warnf("metrics: %v, path=%s, recording minimal metrics", err, r.URL.Path)
 	} else if u.Found {
 		tm.Tokens = u.Tokens
@@ -510,6 +513,7 @@ type responseBodyCopier struct {
 	status      int
 	wroteHeader bool
 	start       time.Time
+	marks       []usage.WriteMark
 
 	// realtime, when set, taps the connection Hijack hands out so a
 	// /v1/realtime websocket can be tallied. See realtime.go.
@@ -536,6 +540,9 @@ func (w *responseBodyCopier) Write(b []byte) (int, error) {
 	// buffering a copy we can't use.
 	if w.status == http.StatusSwitchingProtocols {
 		return w.ResponseWriter.Write(b)
+	}
+	if len(b) > 0 {
+		w.marks = append(w.marks, usage.WriteMark{Offset: w.body.Len(), At: time.Now()})
 	}
 	return w.tee.Write(b)
 }

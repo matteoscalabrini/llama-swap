@@ -16,6 +16,7 @@ const (
 	// Local inference servers, detected by capcompat.
 	LlamaServer      Upstream = "llama-server"
 	VLLM             Upstream = "vllm"
+	SGLang           Upstream = "sglang"
 	TabbyAPI         Upstream = "tabbyapi"
 	OMLX             Upstream = "omlx"
 	TensorFold       Upstream = "tensorfold"
@@ -39,7 +40,7 @@ const (
 // not known.
 func (u Upstream) Known() bool {
 	switch u {
-	case LlamaServer, VLLM, TabbyAPI, OMLX, TensorFold, Kyojin, Radiance, Halogen, Hipfire, FastFlowLM, Crucible,
+	case LlamaServer, VLLM, SGLang, TabbyAPI, OMLX, TensorFold, Kyojin, Radiance, Halogen, Hipfire, FastFlowLM, Crucible,
 		Gufo, OpenAICompatible, LlamaSwap, OpenAI, Anthropic, OpenRouter:
 		return true
 	}
