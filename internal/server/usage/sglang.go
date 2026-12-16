@@ -89,7 +89,7 @@ func (p *sglangParser) eventAt(ev gjson.Result, at time.Time) {
 
 	hasToken := false
 	for _, choice := range arr {
-		if deltaHasToken(choice.Get("delta")) {
+		if choiceHasToken(choice) {
 			hasToken = true
 			break
 		}
@@ -230,6 +230,15 @@ func applySGLangMetaInfo(u *Usage, mi gjson.Result) {
 		}
 		u.Found = true
 	}
+}
+
+func choiceHasToken(choice gjson.Result) bool {
+	if deltaHasToken(choice.Get("delta")) {
+		return true
+	}
+	// /v1/completions streams carry token deltas as choices[].text.
+	text := choice.Get("text")
+	return text.Type == gjson.String && text.String() != ""
 }
 
 func deltaHasToken(delta gjson.Result) bool {

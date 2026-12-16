@@ -109,6 +109,40 @@ func TestUsage_SGLang_ServerTimingBeatsObserved(t *testing.T) {
 	assert.InDelta(t, 200.0, u.Tokens.TokensPerSecond, 1e-9)
 }
 
+func TestUsage_SGLang_ObservedCompletionsTiming(t *testing.T) {
+	start := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	events := []string{
+		`{"choices":[{"index":0,"text":""}]}`,
+		`{"choices":[{"index":0,"text":" hello"}]}`,
+		`{"choices":[{"index":0,"text":"","finish_reason":"length"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":11,"prompt_tokens_details":{"cached_tokens":20}}}`,
+	}
+	body := sseBody(events...)
+	marks := []WriteMark{
+		{Offset: sseDataOffset(t, body, 0), At: start},
+		{Offset: sseDataOffset(t, body, 1), At: start.Add(time.Second)},
+		{Offset: sseDataOffset(t, body, 2), At: start.Add(2 * time.Second)},
+		{Offset: sseDataOffset(t, body, 3), At: start.Add(2100 * time.Millisecond)},
+	}
+	u, err := ExtractWithMarks(hint.SGLang, "/v1/completions", "text/event-stream", []byte(body), start, marks)
+	require.NoError(t, err)
+	require.True(t, u.Found)
+	assert.InDelta(t, 80.0, u.Tokens.PromptPerSecond, 1e-9)
+	assert.InDelta(t, 10.0, u.Tokens.TokensPerSecond, 1e-9)
+}
+
+func TestUsage_SGLang_LlamaTimings(t *testing.T) {
+	u := parseUsageJSON(t, hint.SGLang, "/v1/chat/completions",
+		`{"usage":{"prompt_tokens":100,"completion_tokens":10},"timings":{"prompt_n":40,"cache_n":60,"predicted_n":10,"prompt_per_second":200,"predicted_per_second":30,"prompt_ms":200,"predicted_ms":333}}`)
+	assert.Equal(t, 100, u.Tokens.InputTokens)
+	assert.Equal(t, 10, u.Tokens.OutputTokens)
+	assert.Equal(t, 60, u.Tokens.CachedTokens)
+	assert.Equal(t, 200.0, u.Tokens.PromptPerSecond)
+	assert.Equal(t, 30.0, u.Tokens.TokensPerSecond)
+	assert.Equal(t, 200, u.Tokens.PromptMs)
+	assert.Equal(t, 333, u.Tokens.DecodeMs)
+}
+
 func TestUsage_SGLang_NoMarksLeavesRatesUnknown(t *testing.T) {
 	u := parseUsageStream(t, hint.SGLang, "/v1/chat/completions",
 		`{"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}`,
