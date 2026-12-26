@@ -176,6 +176,29 @@ models: {}
 	assert.ErrorContains(t, err, "path")
 }
 
+func TestPerformanceConfig_HwmonAndIpmiMonitors(t *testing.T) {
+	content := `
+performance:
+  monitors:
+    - use: hwmon
+    - use: ipmi
+      settings:
+        path: /usr/bin/ipmitool
+        cacheFile: /var/tmp/ipmi.sdr
+models: {}
+`
+	config, err := LoadConfigFromReader(strings.NewReader(content))
+	require.NoError(t, err)
+
+	m := config.Performance.Monitors
+	require.Len(t, m, 2)
+	assert.Equal(t, &HwmonSettings{}, m[0].Settings)
+	assert.Equal(t, &IpmiSettings{Path: "/usr/bin/ipmitool", CacheFile: "/var/tmp/ipmi.sdr"}, m[1].Settings)
+
+	_, err = LoadConfigFromReader(strings.NewReader("performance:\n  monitors:\n    - use: hwmon\n      settings:\n        path: /x\nmodels: {}\n"))
+	assert.ErrorContains(t, err, "path")
+}
+
 func TestPerformanceConfig_MonitorErrors(t *testing.T) {
 	tests := []struct {
 		name    string

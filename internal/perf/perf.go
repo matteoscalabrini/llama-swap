@@ -91,6 +91,12 @@ const (
 	DeviceSystem DeviceKind = "system"
 	// DeviceCPU is one logical CPU core.
 	DeviceCPU DeviceKind = "cpu"
+	// DeviceCPUPkg is one physical CPU socket / package.
+	DeviceCPUPkg DeviceKind = "cpu_pkg"
+	// DeviceDIMM is one memory module / DIMM temperature sensor.
+	DeviceDIMM DeviceKind = "dimm"
+	// DeviceFan is one system or chassis fan speed sensor.
+	DeviceFan DeviceKind = "fan"
 	// DeviceNet is one network interface.
 	DeviceNet DeviceKind = "net"
 	// DeviceGPU is one GPU.
@@ -124,14 +130,22 @@ const (
 	UnitBytes   Unit = "bytes"
 	UnitCelsius Unit = "celsius"
 	UnitWatts   Unit = "watts"
+	UnitMHz     Unit = "mhz"
+	UnitRPM     Unit = "rpm"
 )
 
 // Metric names. System metrics use a DeviceSystem device unless noted.
 const (
-	MetricCPUUtil  = "cpu.util"  // percent, per DeviceCPU
-	MetricMemTotal = "mem.total" // bytes
-	MetricMemUsed  = "mem.used"  // bytes
-	MetricMemFree  = "mem.free"  // bytes
+	MetricCPUUtil    = "cpu.util"     // percent, per DeviceCPU
+	MetricCPUTemp    = "cpu.temp"     // celsius, per DeviceCPUPkg (package / Tctl)
+	MetricCPUCCDTemp = "cpu.temp.ccd" // celsius, per DeviceCPUPkg (hottest CCD die)
+	MetricCPUFreq    = "cpu.freq"     // mhz, per DeviceCPUPkg (mean across socket cores)
+	MetricCPUFreqMax = "cpu.freq.max" // mhz, per DeviceCPUPkg (peak across socket cores)
+	MetricDIMMTemp   = "dimm.temp"    // celsius, per DeviceDIMM
+	MetricFanRPM     = "fan.rpm"      // rpm, per DeviceFan
+	MetricMemTotal   = "mem.total"    // bytes
+	MetricMemUsed    = "mem.used"     // bytes
+	MetricMemFree    = "mem.free"     // bytes
 	// MetricMemAvailable is memory that can be given to programs without
 	// swapping: free memory plus cache the OS can reclaim.
 	MetricMemAvailable = "mem.available" // bytes

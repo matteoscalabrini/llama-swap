@@ -3,10 +3,12 @@ import {
   combine,
   current,
   emptyStore,
+  formatFreq,
   formatRate,
   gapOf,
   mean,
   mergeResponse,
+  minimum,
   niceMax,
   rate,
   seriesKey,
@@ -82,6 +84,7 @@ describe("series helpers", () => {
     const a = { t: [1, 2], v: [10, 20] };
     const b = { t: [1, 2], v: [30, 40] };
     expect(combine([a, b], mean)).toEqual({ t: [1, 2], v: [20, 30] });
+    expect(combine([a, b], minimum)).toEqual({ t: [1, 2], v: [10, 20] });
     expect(combine([a, { t: [2], v: [5] }], sum)).toEqual({ t: [1, 2], v: [10, 25] });
   });
 });
@@ -97,6 +100,12 @@ describe("formatting", () => {
     expect(formatRate(964)).toBe("964 B/s");
     expect(formatRate(3100)).toBe("3.1 kB/s");
     expect(formatRate(250_000)).toBe("250 kB/s");
+  });
+
+  it("formatFreq formats GHz and MHz", () => {
+    expect(formatFreq(2400)).toBe("2.40 GHz");
+    expect(formatFreq(3297.8)).toBe("3.30 GHz");
+    expect(formatFreq(800)).toBe("800 MHz");
   });
 
   it("shortGpuName drops vendor prefixes", () => {

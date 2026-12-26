@@ -136,7 +136,7 @@ performance:
   # monitors: the monitors to run, each with `use` and optional `settings`
   # - optional, default: [] (auto detect)
   # - auto detect runs every monitor it finds, preferred first:
-  #   linux:   sysmon, xpu-smi, sysfs, nvidia-smi, rocm-smi, lactd
+  #   linux:   sysmon, hwmon, ipmi, xpu-smi, sysfs, nvidia-smi, rocm-smi, lactd
   #   windows: sysmon, nvidia-smi, d3dkmt
   #   macOS:   sysmon, mactop, ioreg
   #   each metric comes from the first monitor that reports it, and after a
@@ -149,6 +149,8 @@ performance:
   #   which override the global values
   # - available monitors and their own settings:
   #   sysmon:     CPU, RAM, swap, load average, network
+  #   hwmon:      no extra settings (Linux CPU temps/clocks, hwmon DIMMs/fans)
+  #   ipmi:       path, cacheFile (BMC DIMM temps, fans, fallback CPU temps)
   #   nvidia-smi: path
   #   rocm-smi:   path
   #   lactd:      socket

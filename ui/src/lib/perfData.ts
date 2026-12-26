@@ -179,6 +179,7 @@ export function combine(list: Points[], fn: (values: number[]) => number): Point
 
 export const sum = (vs: number[]) => vs.reduce((a, b) => a + b, 0);
 export const mean = (vs: number[]) => (vs.length ? sum(vs) / vs.length : 0);
+export const minimum = (vs: number[]) => Math.min(...vs);
 export const maximum = (vs: number[]) => Math.max(...vs);
 
 const GiB = 1024 ** 3;
@@ -215,6 +216,12 @@ export function niceMax(v: number): number {
     if (v <= m * pow) return m * pow;
   }
   return 10 * pow;
+}
+
+/** Formats a clock frequency given in MHz, e.g. "3.30 GHz" or "800 MHz". */
+export function formatFreq(mhz: number): string {
+  if (mhz >= 1000) return `${(mhz / 1000).toFixed(2)} GHz`;
+  return `${Math.round(mhz)} MHz`;
 }
 
 /** Shortens common GPU name prefixes, e.g. "NVIDIA GeForce RTX 3090" -> "RTX 3090". */

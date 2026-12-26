@@ -201,12 +201,18 @@ func perfKindOrder(kind string) int {
 		return 0
 	case perf.DeviceCPU:
 		return 1
-	case perf.DeviceNet:
+	case perf.DeviceCPUPkg:
 		return 2
-	case perf.DeviceGPU:
+	case perf.DeviceDIMM:
 		return 3
+	case perf.DeviceFan:
+		return 4
+	case perf.DeviceNet:
+		return 5
+	case perf.DeviceGPU:
+		return 6
 	}
-	return 4
+	return 7
 }
 
 // sortLine sorts a series by time, keeping the order of equal times.
@@ -235,6 +241,15 @@ type promFamily struct {
 }
 
 var cpuLabels = func(d perf.Device) string { return fmt.Sprintf(`core="%d"`, d.Index) }
+var cpuPkgLabels = func(d perf.Device) string {
+	return fmt.Sprintf(`socket="%d",name="%s"`, d.Index, sanitizeLabel(d.Name))
+}
+var dimmLabels = func(d perf.Device) string {
+	return fmt.Sprintf(`dimm="%s",name="%s"`, sanitizeLabel(d.ID), sanitizeLabel(d.Name))
+}
+var fanLabels = func(d perf.Device) string {
+	return fmt.Sprintf(`fan="%s",name="%s"`, sanitizeLabel(d.ID), sanitizeLabel(d.Name))
+}
 var noLabels = func(perf.Device) string { return "" }
 var gpuLabels = func(d perf.Device) string {
 	return fmt.Sprintf(`gpu="%s",id="%d",name="%s"`, sanitizeLabel(d.ID), d.Index, sanitizeLabel(d.Name))
@@ -246,6 +261,12 @@ var promFamilies = []struct {
 	family promFamily
 }{
 	{perf.MetricCPUUtil, promFamily{"llamaswap_cpu_util_percent", "CPU utilization per core (0-100)", "gauge", cpuLabels}},
+	{perf.MetricCPUTemp, promFamily{"llamaswap_cpu_temperature_celsius", "CPU package temperature in Celsius", "gauge", cpuPkgLabels}},
+	{perf.MetricCPUCCDTemp, promFamily{"llamaswap_cpu_ccd_temperature_celsius", "Hottest CPU CCD temperature in Celsius", "gauge", cpuPkgLabels}},
+	{perf.MetricCPUFreq, promFamily{"llamaswap_cpu_freq_mhz", "Mean CPU clock frequency per socket in MHz", "gauge", cpuPkgLabels}},
+	{perf.MetricCPUFreqMax, promFamily{"llamaswap_cpu_freq_max_mhz", "Peak CPU clock frequency per socket in MHz", "gauge", cpuPkgLabels}},
+	{perf.MetricDIMMTemp, promFamily{"llamaswap_dimm_temperature_celsius", "DIMM temperature in Celsius", "gauge", dimmLabels}},
+	{perf.MetricFanRPM, promFamily{"llamaswap_fan_speed_rpm", "System fan speed in RPM", "gauge", fanLabels}},
 	{perf.MetricMemTotal, promFamily{"llamaswap_memory_total_bytes", "Total memory in bytes", "gauge", noLabels}},
 	{perf.MetricMemUsed, promFamily{"llamaswap_memory_used_bytes", "Used memory in bytes", "gauge", noLabels}},
 	{perf.MetricMemFree, promFamily{"llamaswap_memory_free_bytes", "Free memory in bytes", "gauge", noLabels}},

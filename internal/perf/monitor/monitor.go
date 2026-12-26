@@ -50,6 +50,10 @@ func newMonitor(cfg config.MonitorConfig, logger *logmon.Monitor) (perf.Monitor,
 	switch s := cfg.Settings.(type) {
 	case *config.SysmonSettings:
 		return NewSysmon(), nil
+	case *config.HwmonSettings:
+		return NewHwmon(), nil
+	case *config.IpmiSettings:
+		return NewIpmi(*s), nil
 	case *config.NvidiaSmiSettings:
 		return NewNvidiaSmi(*s), nil
 	case *config.RocmSmiSettings:

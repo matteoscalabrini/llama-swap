@@ -196,7 +196,7 @@ export interface UIConfig {
 /** A device in the /api/performance payload. */
 export interface PerfDevice {
   id: string;
-  kind: "system" | "cpu" | "net" | "gpu" | string;
+  kind: "system" | "cpu" | "cpu_pkg" | "dimm" | "fan" | "net" | "gpu" | string;
   index: number;
   name: string;
 }
@@ -205,7 +205,7 @@ export interface PerfDevice {
 export interface PerfSeries {
   device: string;
   metric: string;
-  unit: "" | "percent" | "bytes" | "celsius" | "watts" | string;
+  unit: "" | "percent" | "bytes" | "celsius" | "watts" | "mhz" | "rpm" | string;
   source: string;
   t: number[];
   v: number[];

@@ -19,10 +19,12 @@
     combine,
     sum,
     mean,
+    minimum,
     maximum,
     formatBytes,
     formatUsedTotal,
     formatRate,
+    formatFreq,
     niceMax,
     shortGpuName,
   } from "../lib/perfData";
@@ -115,6 +117,9 @@
     devices.filter((d) => d.kind === kind).sort((a, b) => a.index - b.index || a.id.localeCompare(b.id));
   const gpus = $derived(byKind("gpu"));
   const cpus = $derived(byKind("cpu"));
+  const cpuPkgs = $derived(byKind("cpu_pkg"));
+  const dimms = $derived(byKind("dimm"));
+  const fans = $derived(byKind("fan"));
   // virtual interfaces carry traffic that is also counted on a physical one
   // (Windows names them "Tailscale" and, for Hyper-V and WSL, "vEthernet (...)")
   const VIRTUAL_NET = /^(lo$|docker|veth|br-|virbr|cni|flannel|cali|vxlan|tailscale|wg|tun|tap|zt)/i;
@@ -195,9 +200,10 @@
   );
 
   // any GPU paused while idle; before the first GPU reading only the
-  // monitor names tell, and sysmon reads no GPUs
+  // monitor names tell, and non-GPU monitors read no GPUs
+  const NON_GPU_MONITORS = new Set(["sysmon", "hwmon", "ipmi"]);
   const gpuOff = $derived(
-    gpuRows.length ? gpuRows.some((r) => r.off) : waitingForModel.some((m) => m !== "sysmon"),
+    gpuRows.length ? gpuRows.some((r) => r.off) : waitingForModel.some((m) => !NON_GPU_MONITORS.has(m)),
   );
 
   const has = (f: (r: GpuRow) => Points) => gpuRows.some((r) => f(r).t.length > 0);
@@ -247,6 +253,113 @@
   const cpuAvg = $derived(combine(corePts, mean));
   const cpuMax = $derived(combine(corePts, maximum));
   let hoverCore = $state<number | null>(null);
+
+  // --- processor sockets (speeds & temperatures) ---
+
+  interface CpuPkgRow {
+    dev: PerfDevice;
+    temp: Points;
+    ccd: Points;
+    freq: Points;
+    freqMax: Points;
+  }
+
+  const cpuPkgRows = $derived<CpuPkgRow[]>(
+    cpuPkgs.map((dev) => ({
+      dev,
+      temp: pts(dev.id, "cpu.temp"),
+      ccd: pts(dev.id, "cpu.temp.ccd"),
+      freq: pts(dev.id, "cpu.freq"),
+      freqMax: pts(dev.id, "cpu.freq.max"),
+    })),
+  );
+  const pkgHasTemp = $derived(cpuPkgRows.some((r) => r.temp.t.length > 0));
+  const pkgHasCCD = $derived(cpuPkgRows.some((r) => r.ccd.t.length > 0));
+  const pkgHasFreq = $derived(cpuPkgRows.some((r) => r.freq.t.length > 0 || r.freqMax.t.length > 0));
+  const pkgCols = $derived((pkgHasFreq ? 1 : 0) + (pkgHasTemp ? 1 : 0));
+  const cpuFreqMaxScale = $derived(
+    niceMax(Math.max(2500, ...cpuPkgRows.map((r) => Math.max(maxOf(r.freq) ?? 0, maxOf(r.freqMax) ?? 0)))),
+  );
+  const cpuTempMaxScale = $derived(
+    Math.max(85, ...cpuPkgRows.map((r) => Math.max(maxOf(r.temp) ?? 0, maxOf(r.ccd) ?? 0) + 5)),
+  );
+  const pkgSummary = $derived.by(() => {
+    let hotTemp: number | undefined;
+    let peakFreq: number | undefined;
+    for (const r of cpuPkgRows) {
+      const t = readout(r.temp);
+      if (t !== undefined && (hotTemp === undefined || t > hotTemp)) hotTemp = t;
+      const f = readout(r.freqMax) ?? readout(r.freq);
+      if (f !== undefined && (peakFreq === undefined || f > peakFreq)) peakFreq = f;
+    }
+    return { hotTemp, peakFreq };
+  });
+
+  // --- DIMM temperatures ---
+
+  interface DimmRow {
+    dev: PerfDevice;
+    short: string;
+    temp: Points;
+  }
+
+  const dimmRows = $derived<DimmRow[]>(
+    dimms.map((dev) => ({
+      dev,
+      short: dev.name.replace(/^DIMM\s+/i, ""),
+      temp: pts(dev.id, "dimm.temp"),
+    })),
+  );
+  const dimmPts = $derived(dimmRows.map((r) => r.temp));
+  const dimmMin = $derived(combine(dimmPts, minimum));
+  const dimmAvg = $derived(combine(dimmPts, mean));
+  const dimmMax = $derived(combine(dimmPts, maximum));
+  const dimmTempMaxScale = $derived(Math.max(70, (maxOf(dimmMax) ?? 0) + 5));
+  let hoverDimm = $state<string | null>(null);
+  const hoveredDimmRow = $derived(hoverDimm ? dimmRows.find((r) => r.dev.id === hoverDimm) ?? null : null);
+  const dimmHottest = $derived.by(() => {
+    let best: { name: string; val: number } | null = null;
+    for (const r of dimmRows) {
+      const v = readout(r.temp);
+      if (v !== undefined && (!best || v > best.val)) {
+        best = { name: r.dev.name, val: v };
+      }
+    }
+    return best;
+  });
+
+  function dimmHeatClass(temp: number | undefined): string {
+    if (temp === undefined) return "dimm-cell";
+    if (temp >= 63) return "dimm-cell dimm-hot";
+    if (temp >= 55) return "dimm-cell dimm-warm";
+    return "dimm-cell";
+  }
+
+  // --- fans ---
+
+  interface FanRow {
+    dev: PerfDevice;
+    rpm: Points;
+  }
+
+  const fanRows = $derived<FanRow[]>(
+    fans.map((dev) => ({
+      dev,
+      rpm: pts(dev.id, "fan.rpm"),
+    })),
+  );
+  const fanRpmMaxScale = $derived(niceMax(Math.max(1000, ...fanRows.map((r) => maxOf(r.rpm) ?? 0))));
+  const fanRange = $derived.by(() => {
+    let lo: number | undefined;
+    let hi: number | undefined;
+    for (const r of fanRows) {
+      const v = readout(r.rpm);
+      if (v === undefined) continue;
+      if (lo === undefined || v < lo) lo = v;
+      if (hi === undefined || v > hi) hi = v;
+    }
+    return { lo, hi };
+  });
 
   const memUsed = $derived(pts("system", "mem.used"));
   const memTotal = $derived(latest(pts("system", "mem.total")));
@@ -524,6 +637,109 @@
           </Card.Root>
         {/if}
 
+        {#if cpuPkgRows.length && pkgCols > 0}
+          <Card.Root class="gap-0 py-0">
+            <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-2.5">
+              <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <span class="text-sm font-medium">Processors</span>
+                <span class="stat"
+                  >{cpuPkgRows.length} {cpuPkgRows.length === 1 ? "socket" : "sockets"}</span
+                >
+                {#if pkgSummary.peakFreq !== undefined}
+                  <span class="stat"
+                    ><span class="value">{formatFreq(pkgSummary.peakFreq)}</span> peak</span
+                  >
+                {/if}
+                {#if pkgSummary.hotTemp !== undefined}
+                  <span class="stat"
+                    ><span class="value">{fmtNum(pkgSummary.hotTemp, 1)}<span class="unit">°C</span></span> max</span
+                  >
+                {/if}
+              </div>
+              <div class="flex items-center gap-3">
+                {#if pkgHasFreq}
+                  <span class="legend"><i class="swatch" style:background={C1}></i>avg</span>
+                  <span class="legend"><i style:background={C2}></i>peak</span>
+                {/if}
+                {#if pkgHasTemp}
+                  <span class="legend"><i style:background={C2}></i>pkg{#if pkgHasCCD}&nbsp;/ CCD{/if}</span>
+                {/if}
+              </div>
+            </div>
+            <div class="pkg-grid" style:--cols={pkgCols}>
+              <div class="pkg-head">
+                <div></div>
+                {#if pkgHasFreq}
+                  <div>Clock <span class="unit">avg / peak</span></div>
+                {/if}
+                {#if pkgHasTemp}
+                  <div>Temp <span class="unit">°C{#if pkgHasCCD}&nbsp;Tctl / CCD max{/if}</span></div>
+                {/if}
+              </div>
+              {#each cpuPkgRows as r (r.dev.id)}
+                <div class="pkg-row">
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold">{r.dev.name}</div>
+                  </div>
+                  {#if pkgHasFreq}
+                    {@const avgMHz = readout(r.freq)}
+                    {@const maxMHz = readout(r.freqMax)}
+                    <div class="cell">
+                      <div class="readout">
+                        <span class="cell-label">Clock</span>
+                        <span class="value"
+                          >{avgMHz === undefined ? "–" : formatFreq(avgMHz)}{#if maxMHz !== undefined}<span
+                              class="value-2"
+                            >
+                              / {formatFreq(maxMHz)}</span
+                            >{/if}</span
+                        >
+                      </div>
+                      <TimeChart
+                        series={[
+                          { points: r.freqMax, color: C2, thin: true },
+                          { points: r.freq, color: C1, fill: true },
+                        ]}
+                        {from}
+                        {to}
+                        yMax={cpuFreqMaxScale}
+                        {maxGap}
+                        label="{r.dev.name} clock speed"
+                      />
+                    </div>
+                  {/if}
+                  {#if pkgHasTemp}
+                    {@const tPkg = readout(r.temp)}
+                    {@const tCcd = readout(r.ccd)}
+                    <div class="cell">
+                      <div class="readout">
+                        <span class="cell-label">Temp</span>
+                        <span class="value"
+                          >{fmtNum(tPkg, 1)}{#if pkgHasCCD && tCcd !== undefined}<span class="value-2"
+                              >/{fmtNum(tCcd, 1)}</span
+                            >{/if}<span class="unit">°C</span></span
+                        >
+                      </div>
+                      <TimeChart
+                        series={[
+                          ...(r.ccd.t.length ? [{ points: r.ccd, color: C1, thin: true }] : []),
+                          { points: r.temp, color: C2 },
+                        ]}
+                        {from}
+                        {to}
+                        yMin={TEMP_MIN}
+                        yMax={cpuTempMaxScale}
+                        {maxGap}
+                        label="{r.dev.name} temperature"
+                      />
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          </Card.Root>
+        {/if}
+
         <Card.Root class="gap-2 p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <div class="flex items-baseline gap-4">
@@ -584,6 +800,120 @@
             </div>
           </div>
         </Card.Root>
+
+        {#if dimmRows.length}
+          <Card.Root class="gap-2.5 p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <span class="text-sm font-medium">DIMM Temperatures</span>
+                {#if dimmHottest}
+                  <span class="stat"
+                    ><span class="value">{fmtNum(dimmHottest.val)}<span class="unit">°C</span></span> max ({dimmHottest.name})</span
+                  >
+                {/if}
+                <span class="stat"
+                  ><span class="value">{fmtNum(readout(dimmAvg), 1)}<span class="unit">°C</span></span> avg</span
+                >
+                <span class="stat"
+                  ><span class="value">{fmtNum(readout(dimmMin))}<span class="unit">°C</span></span> min</span
+                >
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                {#if hoveredDimmRow}
+                  <span class="text-xs tabular-nums text-foreground">
+                    {hoveredDimmRow.dev.name}: {fmtNum(readout(hoveredDimmRow.temp))}°C
+                  </span>
+                {/if}
+                <span class="legend"><i style:background={C2}></i>max</span>
+                <span class="legend"><i class="swatch" style:background={C1}></i>avg</span>
+                <span class="legend"><i style:background={C3}></i>min</span>
+              </div>
+            </div>
+            <div class="chart-row">
+              <div class="axis">
+                <span class="top-0">{Math.round(dimmTempMaxScale)}°C</span>
+                <span class="bottom-0">{TEMP_MIN}°C</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <TimeChart
+                  series={[
+                    { points: dimmMin, color: C3, thin: true },
+                    { points: dimmAvg, color: C1, fill: true },
+                    { points: dimmMax, color: C2 },
+                    ...(hoveredDimmRow ? [{ points: hoveredDimmRow.temp, color: "var(--foreground)" }] : []),
+                  ]}
+                  {from}
+                  {to}
+                  yMin={TEMP_MIN}
+                  yMax={dimmTempMaxScale}
+                  height={64}
+                  {maxGap}
+                  refs={[{ value: 65, label: "65°C" }]}
+                  label="DIMM temperatures min, average and max"
+                />
+              </div>
+            </div>
+            <div class="dimm-grid">
+              {#each dimmRows as r (r.dev.id)}
+                {@const t = readout(r.temp)}
+                <div
+                  class={[dimmHeatClass(t), hoverDimm === r.dev.id && "dimm-selected"]}
+                  title={r.dev.name}
+                  role="presentation"
+                  onpointerenter={() => (hoverDimm = r.dev.id)}
+                  onpointerleave={() => {
+                    if (hoverDimm === r.dev.id) hoverDimm = null;
+                  }}
+                >
+                  <span class="dimm-name">{r.short}</span>
+                  <span class="dimm-val">{fmtNum(t)}<span class="unit">°C</span></span>
+                </div>
+              {/each}
+            </div>
+          </Card.Root>
+        {/if}
+
+        {#if fanRows.length}
+          <Card.Root class="gap-2.5 p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <span class="text-sm font-medium">Fans</span>
+                <span class="stat">{fanRows.length} active</span>
+                {#if fanRange.lo !== undefined && fanRange.hi !== undefined}
+                  <span class="stat"
+                    ><span class="value"
+                      >{fanRange.lo === fanRange.hi
+                        ? fmtNum(fanRange.hi)
+                        : `${fmtNum(fanRange.lo)}–${fmtNum(fanRange.hi)}`}<span class="unit">RPM</span></span
+                    ></span
+                  >
+                {/if}
+              </div>
+              <span class="legend">scale 0–{Math.round(fanRpmMaxScale)} RPM</span>
+            </div>
+            <div class="fan-grid">
+              {#each fanRows as r (r.dev.id)}
+                <div class="cell">
+                  <div class="readout">
+                    <span class="truncate text-xs font-medium text-muted-foreground" title={r.dev.name}
+                      >{r.dev.name}</span
+                    >
+                    <span class="value">{fmtNum(readout(r.rpm))}<span class="unit">RPM</span></span>
+                  </div>
+                  <TimeChart
+                    series={one(r.rpm)}
+                    {from}
+                    {to}
+                    yMax={fanRpmMaxScale}
+                    height={36}
+                    {maxGap}
+                    label="{r.dev.name} fan speed"
+                  />
+                </div>
+              {/each}
+            </div>
+          </Card.Root>
+        {/if}
 
         <!-- Windows has no load average -->
         {#if load1.t.length}
@@ -786,6 +1116,83 @@
     border: 1px solid var(--perf-ref);
   }
 
+  .pkg-grid {
+    display: grid;
+  }
+  .pkg-head {
+    display: none;
+  }
+  .pkg-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+    padding: 0.75rem 1rem;
+  }
+  .pkg-row > :first-child {
+    grid-column: 1 / -1;
+  }
+  .pkg-row + .pkg-row {
+    border-top: 1px solid var(--border);
+  }
+
+  .dimm-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+  .dimm-cell {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    background: color-mix(in oklch, var(--muted) 35%, transparent);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+    transition: border-color 120ms ease;
+  }
+  .dimm-cell.dimm-warm {
+    border-color: color-mix(in oklch, var(--perf-2) 55%, transparent);
+    background: color-mix(in oklch, var(--perf-2) 12%, transparent);
+  }
+  .dimm-cell.dimm-hot {
+    border-color: color-mix(in oklch, var(--destructive) 65%, transparent);
+    background: color-mix(in oklch, var(--destructive) 16%, transparent);
+  }
+  .dimm-cell.dimm-selected {
+    border-color: var(--foreground);
+  }
+  .dimm-name {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dimm-val {
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .fan-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1.25rem;
+  }
+
+  @media (min-width: 640px) {
+    .dimm-grid {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+    .fan-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
   @media (min-width: 1024px) {
     .gpu-head,
     .gpu-row {
@@ -794,21 +1201,34 @@
       gap: 0 1.5rem;
       align-items: end;
     }
-    .gpu-head {
+    .pkg-head,
+    .pkg-row {
+      display: grid;
+      grid-template-columns: 7rem repeat(var(--cols), minmax(0, 1fr));
+      gap: 0 1.5rem;
+      align-items: end;
+    }
+    .gpu-head,
+    .pkg-head {
       padding: 0.5rem 1rem;
       font-size: 0.75rem;
       color: var(--muted-foreground);
       border-bottom: 1px solid var(--border);
     }
-    .gpu-row {
+    .gpu-row,
+    .pkg-row {
       padding: 0.5rem 1rem;
     }
-    .gpu-row > :first-child {
+    .gpu-row > :first-child,
+    .pkg-row > :first-child {
       grid-column: auto;
       align-self: center;
     }
     .cell-label {
       display: none;
+    }
+    .fan-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 </style>

@@ -53,6 +53,9 @@ var (
 	sysDevice  = perf.Device{Kind: perf.DeviceSystem, ID: "system"}
 	core0      = perf.Device{Kind: perf.DeviceCPU, ID: "cpu:0", Index: 0}
 	core1      = perf.Device{Kind: perf.DeviceCPU, ID: "cpu:1", Index: 1}
+	cpuPkg0    = perf.Device{Kind: perf.DeviceCPUPkg, ID: "cpu_pkg:0", Index: 0, Name: "CPU 0"}
+	dimmA      = perf.Device{Kind: perf.DeviceDIMM, ID: "dimm:A", Index: 0, Name: "DIMM A"}
+	fan1       = perf.Device{Kind: perf.DeviceFan, ID: "fan:FAN1_1", Index: 0, Name: "FAN1_1"}
 	eth0       = perf.Device{Kind: perf.DeviceNet, ID: "net:eth0", Name: "eth0"}
 	nvidiaGPU  = perf.Device{Kind: perf.DeviceGPU, ID: "pci:0000:01:00.0", Index: 0, Name: "RTX 4090"}
 	amdGPU     = perf.Device{Kind: perf.DeviceGPU, ID: "pci:0000:03:00.0", Index: 0, Name: `R9700 "AI"`}
@@ -70,6 +73,12 @@ func TestServer_WritePrometheus(t *testing.T) {
 	metrics := []perf.Metric{
 		tm(perf.MetricCPUUtil, core0, 12.5, perfT0),
 		tm(perf.MetricCPUUtil, core1, 50, perfT0),
+		tm(perf.MetricCPUTemp, cpuPkg0, 38.5, perfT0),
+		tm(perf.MetricCPUCCDTemp, cpuPkg0, 36, perfT0),
+		tm(perf.MetricCPUFreq, cpuPkg0, 2450, perfT0),
+		tm(perf.MetricCPUFreqMax, cpuPkg0, 3300, perfT0),
+		tm(perf.MetricDIMMTemp, dimmA, 44, perfT0),
+		tm(perf.MetricFanRPM, fan1, 4700, perfT0),
 		tm(perf.MetricMemTotal, sysDevice, 64*mib, perfT0),
 		tm(perf.MetricLoad1, sysDevice, 1.5, perfT0),
 		tm(perf.MetricLoad15, sysDevice, 0.5, perfT0),
@@ -88,6 +97,12 @@ func TestServer_WritePrometheus(t *testing.T) {
 		"# TYPE llamaswap_cpu_util_percent gauge\n",
 		`llamaswap_cpu_util_percent{core="0"} 12.5` + "\n",
 		`llamaswap_cpu_util_percent{core="1"} 50` + "\n",
+		`llamaswap_cpu_temperature_celsius{socket="0",name="CPU 0"} 38.5` + "\n",
+		`llamaswap_cpu_ccd_temperature_celsius{socket="0",name="CPU 0"} 36` + "\n",
+		`llamaswap_cpu_freq_mhz{socket="0",name="CPU 0"} 2450` + "\n",
+		`llamaswap_cpu_freq_max_mhz{socket="0",name="CPU 0"} 3300` + "\n",
+		`llamaswap_dimm_temperature_celsius{dimm="dimm:A",name="DIMM A"} 44` + "\n",
+		`llamaswap_fan_speed_rpm{fan="fan:FAN1_1",name="FAN1_1"} 4700` + "\n",
 		"llamaswap_memory_total_bytes 67108864\n",
 		`llamaswap_load_average{interval="1m"} 1.5` + "\n",
 		`llamaswap_load_average{interval="15m"} 0.5` + "\n",

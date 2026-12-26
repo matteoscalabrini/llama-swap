@@ -16,7 +16,7 @@ import (
 // monitor that reports it and prunes monitors that add nothing, so sources
 // that need no extra install come before vendor tools that report the same:
 //
-//   - linux:   sysmon, xpu-smi, sysfs, nvidia-smi, rocm-smi, lactd
+//   - linux:   sysmon, hwmon, ipmi, xpu-smi, sysfs, nvidia-smi, rocm-smi, lactd
 //   - windows: sysmon, nvidia-smi, d3dkmt
 //   - darwin:  sysmon, mactop, ioreg
 //   - others:  sysmon, nvidia-smi
@@ -47,7 +47,15 @@ func autoMonitors(goos string, available func(name string) bool) []string {
 	var candidates []string
 	switch goos {
 	case "linux":
-		candidates = []string{config.MonitorXpuSmi, config.MonitorSysfs, config.MonitorNvidiaSmi, config.MonitorRocmSmi, config.MonitorLactd}
+		candidates = []string{
+			config.MonitorHwmon,
+			config.MonitorIpmi,
+			config.MonitorXpuSmi,
+			config.MonitorSysfs,
+			config.MonitorNvidiaSmi,
+			config.MonitorRocmSmi,
+			config.MonitorLactd,
+		}
 	case "windows":
 		candidates = []string{config.MonitorNvidiaSmi, config.MonitorD3dkmt}
 	case "darwin":
@@ -71,6 +79,10 @@ func monitorAvailable(name string) bool {
 	switch name {
 	case config.MonitorSysmon, config.MonitorD3dkmt:
 		return true
+	case config.MonitorHwmon:
+		return hwmonAvailable("/sys")
+	case config.MonitorIpmi:
+		return ipmiAvailable()
 	case config.MonitorLactd:
 		return FindLactSocket() != ""
 	case config.MonitorSysfs:
@@ -121,6 +133,32 @@ func sysfsHasGPU(root string) bool {
 	drivers, _ := filepath.Glob(filepath.Join(root, "class/drm/card[0-9]*/device/driver"))
 	for _, d := range drivers {
 		if target, err := filepath.EvalSymlinks(d); err == nil && filepath.Base(target) == "amdgpu" {
+			return true
+		}
+	}
+	return false
+}
+
+// hwmonAvailable reports whether Linux CPU frequency scaling or hwmon sensors
+// are present under root.
+func hwmonAvailable(root string) bool {
+	if freqs, _ := filepath.Glob(filepath.Join(root, "devices/system/cpu/cpu[0-9]*/cpufreq/*_cur_freq")); len(freqs) > 0 {
+		return true
+	}
+	if hwmons, _ := filepath.Glob(filepath.Join(root, "class/hwmon/hwmon*/name")); len(hwmons) > 0 {
+		return true
+	}
+	return false
+}
+
+// ipmiAvailable reports whether ipmitool is in PATH and a local IPMI device
+// node exists.
+func ipmiAvailable() bool {
+	if _, err := exec.LookPath("ipmitool"); err != nil {
+		return false
+	}
+	for _, dev := range []string{"/dev/ipmi0", "/dev/ipmi/0", "/dev/ipmidev/0"} {
+		if _, err := os.Stat(dev); err == nil {
 			return true
 		}
 	}

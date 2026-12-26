@@ -355,6 +355,8 @@
                                 "type": "string",
                                 "enum": [
                                     "sysmon",
+                                    "hwmon",
+                                    "ipmi",
                                     "nvidia-smi",
                                     "rocm-smi",
                                     "lactd",
@@ -401,6 +403,78 @@
                                             },
                                             "additionalProperties": false,
                                             "description": "CPU, RAM, swap, load average and network counters (gopsutil). Works on every OS."
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                "if": {
+                                    "properties": {
+                                        "use": {
+                                            "const": "hwmon"
+                                        }
+                                    }
+                                },
+                                "then": {
+                                    "properties": {
+                                        "settings": {
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ],
+                                            "properties": {
+                                                "every": {
+                                                    "type": "string",
+                                                    "pattern": "^[-+]?(\\d+(\\.\\d+)?(ns|us|ms|s|m|h))+$",
+                                                    "description": "Polling interval for this monitor. Overrides performance.every. Minimum 5s."
+                                                },
+                                                "disableIdlePause": {
+                                                    "type": "boolean",
+                                                    "description": "Keep hwmon running while no model is loaded. Default: true; hwmon skips GPU devices and ignores performance.disableIdlePause. Set false to pause it while idle."
+                                                }
+                                            },
+                                            "additionalProperties": false,
+                                            "description": "Linux CPU socket temperatures and clock speeds, plus hwmon DIMM temperatures and non-GPU chassis fans from /sys."
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                "if": {
+                                    "properties": {
+                                        "use": {
+                                            "const": "ipmi"
+                                        }
+                                    }
+                                },
+                                "then": {
+                                    "properties": {
+                                        "settings": {
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ],
+                                            "properties": {
+                                                "every": {
+                                                    "type": "string",
+                                                    "pattern": "^[-+]?(\\d+(\\.\\d+)?(ns|us|ms|s|m|h))+$",
+                                                    "description": "Polling interval for this monitor. Overrides performance.every. Minimum 5s."
+                                                },
+                                                "disableIdlePause": {
+                                                    "type": "boolean",
+                                                    "description": "Keep ipmi running while no model is loaded. Default: true; ipmi reads the BMC and ignores performance.disableIdlePause. Set false to pause it while idle."
+                                                },
+                                                "path": {
+                                                    "type": "string",
+                                                    "description": "Path to the ipmitool binary. Default: looked up in PATH."
+                                                },
+                                                "cacheFile": {
+                                                    "type": "string",
+                                                    "description": "Path to the ipmitool SDR cache file (-S). Default: a temporary file created on first poll and removed on shutdown."
+                                                }
+                                            },
+                                            "additionalProperties": false,
+                                            "description": "BMC DIMM temperatures, chassis fans and fallback CPU temperatures via ipmitool with SDR caching."
                                         }
                                     }
                                 }

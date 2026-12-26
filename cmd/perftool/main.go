@@ -207,12 +207,18 @@ func kindOrder(k perf.DeviceKind) int {
 		return 0
 	case perf.DeviceCPU:
 		return 1
-	case perf.DeviceNet:
+	case perf.DeviceCPUPkg:
 		return 2
-	case perf.DeviceGPU:
+	case perf.DeviceDIMM:
 		return 3
+	case perf.DeviceFan:
+		return 4
+	case perf.DeviceNet:
+		return 5
+	case perf.DeviceGPU:
+		return 6
 	}
-	return 4
+	return 7
 }
 
 func formatValue(v float64, unit perf.Unit) string {
@@ -225,6 +231,10 @@ func formatValue(v float64, unit perf.Unit) string {
 		return fmt.Sprintf("%.1f°C", v)
 	case perf.UnitWatts:
 		return fmt.Sprintf("%.1f W", v)
+	case perf.UnitMHz:
+		return fmt.Sprintf("%.0f MHz", v)
+	case perf.UnitRPM:
+		return fmt.Sprintf("%.0f RPM", v)
 	default:
 		return fmt.Sprintf("%.2f", v)
 	}

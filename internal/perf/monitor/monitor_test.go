@@ -59,13 +59,16 @@ func TestMonitor_Schedule(t *testing.T) {
 	assert.Equal(t, 30*time.Second, m.Every())
 	assert.False(t, m.RequiresActiveModel())
 
-	// sysmon never wakes a GPU, so it does not pause by default
-	sysmon, _ := config.NewMonitorConfig(config.MonitorSysmon)
-	m = newMon(sysmon)
-	assert.Equal(t, 10*time.Second, m.Every())
-	assert.False(t, m.RequiresActiveModel())
+	// sysmon, hwmon and ipmi never wake a GPU, so they do not pause by default
+	for _, name := range []string{config.MonitorSysmon, config.MonitorHwmon, config.MonitorIpmi} {
+		mc, _ := config.NewMonitorConfig(name)
+		m = newMon(mc)
+		assert.Equal(t, 10*time.Second, m.Every(), name)
+		assert.False(t, m.RequiresActiveModel(), name)
+	}
 
-	// ... but follows its own setting
+	// ... but follow their own disableIdlePause: false
+	sysmon, _ := config.NewMonitorConfig(config.MonitorSysmon)
 	no := false
 	sysmon.Settings.(*config.SysmonSettings).DisableIdlePause = &no
 	assert.True(t, newMon(sysmon).RequiresActiveModel())
@@ -82,6 +85,8 @@ func TestMonitor_MissingCLI(t *testing.T) {
 	err = NewNvidiaSmi(config.NvidiaSmiSettings{Path: "/nonexistent/nvidia-smi"}).Stream(context.Background(), 0, func([]perf.Metric) {})
 	assert.Error(t, err)
 	_, err = NewXpuSmi(config.XpuSmiSettings{Path: "/nonexistent/xpu-smi"}).Collect(context.Background())
+	assert.Error(t, err)
+	_, err = NewIpmi(config.IpmiSettings{Path: "/nonexistent/ipmitool"}).Collect(context.Background())
 	assert.Error(t, err)
 }
 

@@ -13,7 +13,7 @@ func TestPerf_AutoMonitors(t *testing.T) {
 	all := func(string) bool { return true }
 	none := func(string) bool { return false }
 
-	assert.Equal(t, []string{"sysmon", "xpu-smi", "sysfs", "nvidia-smi", "rocm-smi", "lactd"}, autoMonitors("linux", all))
+	assert.Equal(t, []string{"sysmon", "hwmon", "ipmi", "xpu-smi", "sysfs", "nvidia-smi", "rocm-smi", "lactd"}, autoMonitors("linux", all))
 	assert.Equal(t, []string{"sysmon"}, autoMonitors("linux", none))
 	assert.Equal(t, []string{"sysmon", "sysfs", "lactd"}, autoMonitors("linux", func(n string) bool { return n == "sysfs" || n == "lactd" }))
 	assert.Equal(t, []string{"sysmon", "nvidia-smi"}, autoMonitors("linux", func(n string) bool { return n == "nvidia-smi" }))
@@ -41,6 +41,16 @@ func TestPerf_SysfsHasGPU(t *testing.T) {
 
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "class/drm/card0/device/hwmon/hwmon3"), 0o755))
 	assert.True(t, sysfsHasGPU(root))
+}
+
+func TestPerf_HwmonAvailable(t *testing.T) {
+	root := t.TempDir()
+	assert.False(t, hwmonAvailable(root))
+
+	freqDir := filepath.Join(root, "devices/system/cpu/cpu0/cpufreq")
+	require.NoError(t, os.MkdirAll(freqDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(freqDir, "scaling_cur_freq"), []byte("2400000\n"), 0o644))
+	assert.True(t, hwmonAvailable(root))
 }
 
 func TestAuto_FindLactSocketSkipsRegularFile(t *testing.T) {

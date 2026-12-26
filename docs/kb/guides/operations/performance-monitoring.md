@@ -25,7 +25,7 @@ preference:
 
 | OS | Monitors, preferred first |
 | --- | --- |
-| Linux | sysmon, xpu-smi, sysfs, nvidia-smi, rocm-smi, lactd |
+| Linux | sysmon, hwmon, ipmi, xpu-smi, sysfs, nvidia-smi, rocm-smi, lactd |
 | Windows | sysmon, nvidia-smi, d3dkmt |
 | macOS | sysmon, mactop, ioreg |
 
@@ -86,8 +86,8 @@ performance:
 
 Every monitor accepts `every` and `disableIdlePause`, which override the
 global values. Extra settings: `path` for `nvidia-smi`, `rocm-smi`,
-`xpu-smi` and `mactop`; `socket` for `lactd`. An unknown monitor or setting
-stops the config from loading.
+`xpu-smi`, `mactop` and `ipmi`; `cacheFile` for `ipmi`; `socket` for `lactd`.
+An unknown monitor or setting stops the config from loading.
 
 ## Intel GPUs
 

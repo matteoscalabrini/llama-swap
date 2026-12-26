@@ -17,6 +17,8 @@ const MinPerformanceEvery = 5 * time.Second
 // Names of the monitors that can be used in performance.monitors.
 const (
 	MonitorSysmon    = "sysmon"
+	MonitorHwmon     = "hwmon"
+	MonitorIpmi      = "ipmi"
 	MonitorNvidiaSmi = "nvidia-smi"
 	MonitorRocmSmi   = "rocm-smi"
 	MonitorLactd     = "lactd"
@@ -35,6 +37,8 @@ const (
 // type its `settings` block is decoded into.
 var monitorSettings = map[string]func() MonitorSettings{
 	MonitorSysmon:    func() MonitorSettings { return &SysmonSettings{} },
+	MonitorHwmon:     func() MonitorSettings { return &HwmonSettings{} },
+	MonitorIpmi:      func() MonitorSettings { return &IpmiSettings{} },
 	MonitorNvidiaSmi: func() MonitorSettings { return &NvidiaSmiSettings{} },
 	MonitorRocmSmi:   func() MonitorSettings { return &RocmSmiSettings{} },
 	MonitorLactd:     func() MonitorSettings { return &LactdSettings{} },
@@ -112,6 +116,27 @@ func (c MonitorCommon) Common() MonitorCommon { return c }
 // monitor.
 type SysmonSettings struct {
 	MonitorCommon `yaml:",inline"`
+}
+
+// HwmonSettings configures the Linux host hardware sensor monitor (CPU
+// package temperatures, CPU clock frequencies, hwmon DIMM temperatures and
+// chassis fans).
+type HwmonSettings struct {
+	MonitorCommon `yaml:",inline"`
+}
+
+// IpmiSettings configures the IPMI BMC sensor monitor (DIMM temperatures,
+// chassis fans and fallback CPU temperatures via ipmitool).
+type IpmiSettings struct {
+	MonitorCommon `yaml:",inline"`
+
+	// Path to the ipmitool binary. Empty looks it up in PATH.
+	Path string `yaml:"path"`
+
+	// CacheFile is the SDR cache file passed to `ipmitool -S`, avoiding a
+	// full SDR repository scan on every poll. Empty creates a temporary
+	// cache file and removes it when the monitor stops.
+	CacheFile string `yaml:"cacheFile"`
 }
 
 // NvidiaSmiSettings configures the nvidia-smi monitor.
